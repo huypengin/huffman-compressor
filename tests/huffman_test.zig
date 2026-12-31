@@ -2,11 +2,13 @@ const std = @import("std");
 const testing = std.testing;
 
 const Huffman = @import("huffman");
-const Node = Huffman.HuffmanNode;
-const Queue = Huffman.HuffmanQueue;
+const HuffmanNode = Huffman.HuffmanNode;
+const HuffmanQueue = Huffman.HuffmanQueue;
+const HuffmanTree = Huffman.HuffmanTree;
+const HuffmanCode = Huffman.HuffmanCode;
 
 test "HuffmanNode initializes empty" {
-    const node = Node{};
+    const node = HuffmanNode{};
 
     try testing.expect(node.byte == null);
     try testing.expectEqual(0, node.freq);
@@ -15,17 +17,17 @@ test "HuffmanNode initializes empty" {
 }
 
 test "HuffmanNode initializes multiple connected nodes" {
-    var a = Node{
+    const a = HuffmanNode{
         .byte = 'a',
         .freq = 1,
     };
 
-    var b = Node{
+    const b = HuffmanNode{
         .byte = 'b',
         .freq = 2,
     };
 
-    const parent = Node{
+    const parent = HuffmanNode{
         .freq = 3,
         .left = &a,
         .right = &b,
@@ -54,22 +56,13 @@ test "HuffmanNode initializes multiple connected nodes" {
 }
 
 test "HuffmanQueue extracts minimum in ascending order" {
-    var a = Node{
-        .byte = 'a',
-        .freq = 1,
-    };
+    const a = HuffmanNode{ .byte = 'a' };
 
-    var b = Node{
-        .byte = 'b',
-        .freq = 3,
-    };
+    const b = HuffmanNode{ .byte = 'b' };
 
-    var c = Node{
-        .byte = 'c',
-        .freq = 2,
-    };
+    const c = HuffmanNode{ .byte = 'c' };
 
-    var queue = Queue.init(testing.allocator);
+    var queue = HuffmanQueue.init(testing.allocator);
     defer queue.deinit();
 
     try queue.insert(&a);
@@ -91,9 +84,10 @@ test "HuffmanQueue extracts minimum in ascending order" {
 test "buildFreqTable returns error when data is empty" {
     const data = "";
 
-    const got = Huffman.buildFreqTable(data);
-
-    try testing.expectError(error.DataEmpty, got);
+    try testing.expectError(
+        error.DataEmpty,
+        Huffman.buildFreqTable(data),
+    );
 }
 
 test "buildFreqTable only updates bytes present in data" {
@@ -129,9 +123,10 @@ test "buildFreqTable returns total frequencies matching data length" {
 test "buildTree returns error when data is empty" {
     const data = "";
 
-    const got = Huffman.buildTree(testing.allocator, data);
-
-    try testing.expectError(error.DataEmpty, got);
+    try testing.expectError(
+        error.DataEmpty,
+        Huffman.buildTree(testing.allocator, data),
+    );
 }
 
 test "buildTree returns a tree with single node as root for single-byte input" {
@@ -201,7 +196,12 @@ test "buildTree produces a valid acyclic Huffman tree structure" {
     var leaf_count: usize = 0;
     var internal_count: usize = 0;
 
-    try checkTreeStructure(tree.root, &visited, &leaf_count, &internal_count);
+    try checkTreeStructure(
+        tree.root,
+        &visited,
+        &leaf_count,
+        &internal_count,
+    );
 
     try testing.expectEqual(4, leaf_count);
     try testing.expectEqual(3, internal_count);
@@ -234,6 +234,164 @@ fn checkTreeStructure(
     if (node.freq != left.freq + right.freq) return error.InvalidParentFreq;
 
     internal_count.* += 1;
-    try checkTreeStructure(left, visited, leaf_count, internal_count);
-    try checkTreeStructure(right, visited, leaf_count, internal_count);
+    try checkTreeStructure(
+        left,
+        visited,
+        leaf_count,
+        internal_count,
+    );
+    try checkTreeStructure(
+        right,
+        visited,
+        leaf_count,
+        internal_count,
+    );
+}
+
+test "buildHuffmanTable from single leaf" {
+    const leaf = HuffmanNode{ .byte = 'a' };
+    const tree = HuffmanTree{ .root = &leaf };
+
+    const table = try Huffman.buildHuffmanTable(&tree);
+
+    try testing.expectEqual(1, table['a'].len);
+}
+
+test "buildHuffmanTable from two leaves" {
+    const left = HuffmanNode{ .byte = 'a' };
+    const right = HuffmanNode{ .byte = 'b' };
+
+    const root = HuffmanNode{
+        .left = &left,
+        .right = &right,
+    };
+
+    const tree = HuffmanTree{ .root = &root };
+    const table = try Huffman.buildHuffmanTable(&tree);
+
+    try testing.expectEqual(1, table['a'].len);
+    try testing.expectEqual(1, table['b'].len);
+    try testing.expectEqual(0, table['a'].code);
+    try testing.expectEqual(1, table['b'].code);
+}
+
+test "buildHuffmanTable from unbalanced tree" {
+    const a = HuffmanNode{ .byte = 'a' };
+    const b = HuffmanNode{ .byte = 'b' };
+    const c = HuffmanNode{ .byte = 'c' };
+
+    const left = HuffmanNode{
+        .left = &a,
+        .right = &b,
+    };
+
+    const root = HuffmanNode{
+        .left = &left,
+        .right = &c,
+    };
+
+    const tree = HuffmanTree{ .root = &root };
+    const table = try Huffman.buildHuffmanTable(&tree);
+
+    try testing.expectEqual(2, table['a'].len);
+    try testing.expectEqual(2, table['b'].len);
+    try testing.expectEqual(1, table['c'].len);
+
+    try testing.expectEqual(0b00, table['a'].code);
+    try testing.expectEqual(0b01, table['b'].code);
+    try testing.expectEqual(0b1, table['c'].code);
+}
+
+test "buildHuffmanTable rejects code exceeding 32 bits" {
+    var nodes: [67]HuffmanNode = undefined;
+
+    // Construct a skewed tree with a deepest leaf at depth 33.
+    nodes[0] = .{ .byte = 0 };
+
+    for (0..33) |i| {
+        nodes[i * 2 + 1] = .{ .byte = @intCast(i + 1) };
+
+        nodes[i * 2 + 2] = .{
+            .left = &nodes[i * 2],
+            .right = &nodes[i * 2 + 1],
+        };
+    }
+
+    const tree = HuffmanTree{ .root = &nodes[66] };
+
+    try testing.expectError(
+        error.CodeTooLong,
+        Huffman.buildHuffmanTable(&tree),
+    );
+}
+
+test "buildHuffmanTable rejects root with only left child" {
+    const leaf = HuffmanNode{ .byte = 65 };
+
+    const root = HuffmanNode{
+        .left = &leaf,
+        .right = null,
+    };
+
+    const tree = HuffmanTree{ .root = &root };
+
+    try testing.expectError(
+        error.InvalidRoot,
+        Huffman.buildHuffmanTable(&tree),
+    );
+}
+
+test "buildHuffmanTable rejects root with only right child" {
+    const leaf = HuffmanNode{ .byte = 65 };
+
+    const root = HuffmanNode{
+        .left = null,
+        .right = &leaf,
+    };
+
+    const tree = HuffmanTree{ .root = &root };
+
+    try testing.expectError(
+        error.InvalidRoot,
+        Huffman.buildHuffmanTable(&tree),
+    );
+}
+
+test "buildHuffmanTable rejects internal node with only one child" {
+    const a = HuffmanNode{ .byte = 65 };
+    const b = HuffmanNode{ .byte = 66 };
+
+    const malformed = HuffmanNode{
+        .left = &a,
+    };
+
+    const root = HuffmanNode{
+        .left = &malformed,
+        .right = &b,
+    };
+
+    const tree = HuffmanTree{ .root = &root };
+
+    try testing.expectError(
+        error.InvalidInternalNode,
+        Huffman.buildHuffmanTable(&tree),
+    );
+}
+
+test "buildHuffmanTable rejects internal node without children" {
+    const a = HuffmanNode{ .byte = 65 };
+
+    const malformed = HuffmanNode{};
+
+    const root = HuffmanNode{
+        .left = &malformed,
+        .right = &a,
+    };
+
+    const tree = HuffmanTree{ .root = &root };
+
+    try testing.expectError(
+        error.InvalidInternalNode,
+        Huffman.buildHuffmanTable(&tree),
+    );
 }

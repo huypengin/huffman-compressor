@@ -4,10 +4,10 @@ const std = @import("std");
 
 /// Node to build Huffman tree and min queue
 pub const HuffmanNode = struct {
-    byte: ?u8 = null, // byte can be null for parent node
+    byte: ?u8 = null, // Byte can be null for parent node
     freq: u64 = 0,
-    left: ?*HuffmanNode = null,
-    right: ?*HuffmanNode = null,
+    left: ?*const HuffmanNode = null,
+    right: ?*const HuffmanNode = null,
 };
 
 // Min-heap comparator
@@ -17,7 +17,7 @@ fn lessThanHuffmanNode(a: *const HuffmanNode, b: *const HuffmanNode) bool {
 
 /// Huffman min priority queue using min-heap logic
 pub const HuffmanQueue = @import("min_heap").MinHeap(
-    *HuffmanNode,
+    *const HuffmanNode,
     lessThanHuffmanNode,
 );
 
@@ -28,6 +28,7 @@ pub fn buildFreqTable(data: []const u8) ![256]u64 {
 
     var frequencies: [256]u64 = @splat(0);
 
+    // Safe: a byte's frequency cannot exceed the input slice length.
     for (data) |value| {
         frequencies[value] += 1;
     }
@@ -38,7 +39,7 @@ pub fn buildFreqTable(data: []const u8) ![256]u64 {
 /// Huffman tree object that owns the root
 /// relies on the caller's arena rather than managing teardown itself
 pub const HuffmanTree = struct {
-    root: *HuffmanNode, // A tree must have a root, if not there is no tree at all
+    root: *const HuffmanNode, // A tree must have a root, if not there is no tree at all
 };
 
 /// Build Huffman tree from data
@@ -73,9 +74,13 @@ pub fn buildTree(allocator: std.mem.Allocator, data: []const u8) !HuffmanTree {
         const left = queue.extractMin() orelse return error.QueueEmpty;
         const right = queue.extractMin() orelse return error.QueueEmpty;
 
+        const sum = std.math.add(u64, left.freq, right.freq) catch {
+            return error.FrequencyOverflow;
+        };
+
         const parent = try allocator.create(HuffmanNode);
         parent.* = .{
-            .freq = left.freq + right.freq,
+            .freq = sum,
             .left = left,
             .right = right,
         };
@@ -85,4 +90,72 @@ pub fn buildTree(allocator: std.mem.Allocator, data: []const u8) !HuffmanTree {
 
     const root = queue.extractMin() orelse return error.QueueEmpty;
     return .{ .root = root };
+}
+
+/// Huffman bit pattern and length for a single byte symbol.
+pub const HuffmanCode = struct {
+    code: u32, // Bitwise Huffman code (up to 32 bits).
+    len: u8, // Valid bit length (tree depth).
+};
+
+/// Builds a 256-entry Huffman lookup table from a tree.
+pub fn buildHuffmanTable(tree: *const HuffmanTree) ![256]HuffmanCode {
+    // Fixed 256-entry table for single-byte symbols.
+    var codes: [256]HuffmanCode = @splat(.{ .code = 0, .len = 0 });
+
+    const root = tree.root;
+
+    // Single-node tree: use len = 1 since there is no edge to count.
+    if (root.byte) |byte| {
+        if (root.left != null or root.right != null) return error.InvalidLeaf;
+
+        const code = HuffmanCode{
+            .code = 0,
+            .len = 1,
+        };
+        codes[byte] = code;
+
+        return codes;
+    }
+
+    const left = root.left orelse return error.InvalidRoot;
+    const right = root.right orelse return error.InvalidRoot;
+
+    const sum = std.math.add(u64, left.freq, right.freq) catch {
+        return error.FrequencyOverflow;
+    };
+
+    if (root.freq != sum) return error.InvalidParentFreq;
+
+    try collectCodes(codes[0..], left, 0, 1);
+    try collectCodes(codes[0..], right, 1, 1);
+
+    return codes;
+}
+
+/// Recursively populates `codes` for leaf nodes under `node`.
+fn collectCodes(codes: []HuffmanCode, node: *const HuffmanNode, code: u32, depth: u8) !void {
+    // Store code if is a leaf before recursing into children.
+    if (node.byte) |byte| {
+        if (node.left != null or node.right != null) return error.InvalidLeaf;
+
+        codes[byte] = .{ .code = code, .len = depth };
+        return;
+    }
+
+    if (depth >= 32) return error.CodeTooLong;
+
+    const left = node.left orelse return error.InvalidInternalNode;
+    const right = node.right orelse return error.InvalidInternalNode;
+
+    const sum = std.math.add(u64, left.freq, right.freq) catch {
+        return error.FrequencyOverflow;
+    };
+
+    if (node.freq != sum) return error.InvalidParentFreq;
+
+    try collectCodes(codes, left, code << 1, depth + 1);
+    try collectCodes(codes, right, (code << 1) | 1, depth + 1);
+
+    return;
 }
