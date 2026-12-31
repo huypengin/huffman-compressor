@@ -11,6 +11,15 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
 
+    const huffman = b.addModule("huffman", .{
+        .root_source_file = b.path("src/huffman.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{
+            .{ .name = "min_heap", .module = min_heap },
+        },
+    });
+
     // Configure the application executable and installation target.
     const exe = b.addExecutable(.{
         .name = "huffman_compressor",
@@ -40,6 +49,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .imports = &.{
             .{ .name = "min_heap", .module = min_heap },
+            .{ .name = "huffman", .module = huffman },
         },
     });
 
