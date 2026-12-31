@@ -17,3 +17,14 @@ pub const HuffmanQueue = @import("min_heap").MinHeap(
     *HuffmanNode,
     lessThanHuffmanNode,
 );
+
+/// Build frequency table of bytes
+pub fn buildFreqTable(data: []const u8) [256]u64 {
+    var frequencies: [256]u64 = @splat(0);
+
+    for (data) |value| {
+        frequencies[value] += 1;
+    }
+
+    return frequencies;
+}

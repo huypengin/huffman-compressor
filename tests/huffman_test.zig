@@ -87,3 +87,21 @@ test "HuffmanQueue extracts minimum in ascending order" {
 
     try testing.expect(queue.extractMin() == null);
 }
+
+test "buildFreqTable only updates bytes present in data" {
+    const data = "aaabbccbde";
+
+    const freq = Huffman.buildFreqTable(data);
+
+    try testing.expectEqual(3, freq['a']);
+    try testing.expectEqual(3, freq['b']);
+    try testing.expectEqual(2, freq['c']);
+    try testing.expectEqual(1, freq['d']);
+    try testing.expectEqual(1, freq['e']);
+
+    // Unseen values remain 0
+    try testing.expectEqual(0, freq[0]);
+    try testing.expectEqual(0, freq['z']);
+    try testing.expectEqual(0, freq['A']);
+    try testing.expectEqual(0, freq[255]);
+}
