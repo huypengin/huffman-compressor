@@ -1,0 +1,11 @@
+.{
+    .name = .huffman_compressor,
+    .version = "0.0.0",
+    .fingerprint = 0xb50fea72d484a581, // Changing this has security and trust implications.
+    .minimum_zig_version = "0.17.1",
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}
