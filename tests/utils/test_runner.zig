@@ -57,6 +57,7 @@ pub fn main(init: std.process.Init) void {
     var file_failed: usize = 0;
 
     var current_file: []const u8 = "";
+    var current_group: []const u8 = "";
 
     const total_start = std.Io.Timestamp.now(io, .awake);
 
@@ -88,6 +89,18 @@ pub fn main(init: std.process.Init) void {
                 current_file,
             });
             std.debug.print("{s}", .{Color.reset});
+        }
+
+        // Separate consecutive test groups with a blank line.
+        const test_name = getTestName(t.name);
+        const group = getTestGroup(test_name);
+
+        if (!std.mem.eql(u8, current_group, group)) {
+            if (current_group.len > 0) {
+                std.debug.print("\n", .{});
+            }
+
+            current_group = group;
         }
 
         // Initialize testing allocator.
@@ -197,4 +210,10 @@ pub fn main(init: std.process.Init) void {
     if (failed > 0) {
         std.process.exit(1);
     }
+}
+
+fn getTestGroup(name: []const u8) []const u8 {
+    const space = std.mem.indexOfScalar(u8, name, ' ');
+
+    return if (space) |index| name[0..index] else name;
 }
